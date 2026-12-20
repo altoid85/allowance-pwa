@@ -4,8 +4,8 @@ const CACHE_NAME = 'allowance-pwa-v2';
 const PRECACHE_URLS = [
   './',
   './index.html',
-  './styles.css',
-  './app.js',
+  './styles.css?v=2',
+  './app.js?v=2',
   './firebase-config.js',
   './firebase-sync.js',
   './security.js',
