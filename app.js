@@ -426,7 +426,7 @@ function renderLedger() {
       <div class="empty-state">
         <div class="empty-icon">${ICON.emptyWallet}</div>
         <p class="empty-title">${esc(member.name)} 님의 내역이 아직 없어요</p>
-        <p class="empty-desc">아래 <b>+ 내역 입력</b> 버튼으로<br>첫 기록을 남겨 보세요</p>
+        <p class="empty-desc">아래 <b>+</b> 버튼으로<br>첫 기록을 남겨 보세요</p>
       </div>`;
     return;
   }
@@ -630,8 +630,13 @@ function applyFilterDraft() {
   const draft = state.filterDraft;
   if (!draft) return;
   if (draft.period === 'custom') {
+    const dateRe = /^\d{4}-\d{2}-\d{2}$/;
     if (!draft.start || !draft.end) {
       el('filter-error').textContent = '시작일과 종료일을 모두 선택해주세요.';
+      return;
+    }
+    if (!dateRe.test(draft.start) || !dateRe.test(draft.end) || !parseDateStr(draft.start) || !parseDateStr(draft.end)) {
+      el('filter-error').textContent = '날짜를 올바르게 선택해주세요.';
       return;
     }
     if (draft.start > draft.end) {

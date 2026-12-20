@@ -740,7 +740,7 @@ a { color: var(--accent-strong); }
 .filter-earliest svg { flex: none; color: var(--text-3); }
 .filter-earliest.is-empty { color: var(--text-3); }
 
-.seg--3 { grid-template-columns: repeat(3, 1fr); }
+.seg.seg--3 { grid-template-columns: repeat(3, 1fr); }
 
 .seg-btn[data-type-filter][aria-pressed="true"] {
   background: linear-gradient(180deg, #00B87C, #059669);
