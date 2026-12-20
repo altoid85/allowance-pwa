@@ -18,6 +18,13 @@ import * as Security from './security.js';
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 const LOCK_AFTER_HIDDEN_MS = 30000;
 
+const HISTORY_PERIODS = [
+  { key: '1m', label: '1개월', months: 1 },
+  { key: '3m', label: '3개월', months: 3 },
+  { key: '6m', label: '6개월', months: 6 },
+  { key: 'all', label: '전체기간', months: null },
+];
+
 const wonFmt = new Intl.NumberFormat('ko-KR');
 
 const ICON = {
@@ -57,6 +64,16 @@ function toDateStr(d) {
 
 function todayStr() { return toDateStr(new Date()); }
 
+/** dateStr에서 달 단위로 이동하되, 해당 달에 없는 날짜는 말일로 맞춤 (예: 5/31 - 3개월 → 2/28~29) */
+function addMonthsClamped(dateStr, months) {
+  const d = parseDateStr(dateStr);
+  if (!d) return dateStr;
+  const target = new Date(d.getFullYear(), d.getMonth() + months, 1);
+  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+  target.setDate(Math.min(d.getDate(), lastDay));
+  return toDateStr(target);
+}
+
 function parseDateStr(s) {
   const parts = String(s || '').split('-').map(Number);
   if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return null;
@@ -80,6 +97,13 @@ function formatWon(n) {
   return `${num < 0 ? '-' : ''}${wonFmt.format(abs)}원`;
 }
 
+function signedWonText(n) {
+  const num = Math.trunc(Number(n) || 0);
+  if (num > 0) return `+${wonFmt.format(num)}원`;
+  if (num < 0) return `-${wonFmt.format(Math.abs(num))}원`;
+  return '0원';
+}
+
 /* ============================================================
    상태
    ============================================================ */
@@ -90,7 +114,9 @@ const state = {
   selectedMemberId: null,
   pendingSelectId: null,
   ledger: { balances: new Map(), running: new Map(), byMember: new Map() },
-  view: 'home',
+  view: 'home',              // 'home' | 'history' | 'settings'
+  historyFilter: { period: '3m', customStart: '', customEnd: '', type: 'all' },
+  filterDraft: null,
   storeMode: 'local',
   storeStatus: 'local',
   storeDetail: '',
@@ -171,6 +197,81 @@ function groupByDateDesc(entriesDesc) {
 }
 
 /* ============================================================
+   내역(상세 조회) 기간·유형 필터
+   ============================================================ */
+
+function getMemberEntries(memberId) {
+  return state.ledger.byMember.get(memberId) || [];
+}
+
+/** 선택한 사용자의 가장 이른 기록 날짜(YYYY-MM-DD). 기록이 없으면 null */
+function earliestRecordDate(memberId) {
+  const entries = getMemberEntries(memberId);
+  let min = null;
+  for (const tx of entries) {
+    if (!tx.date) continue;
+    if (!min || tx.date < min) min = tx.date;
+  }
+  return min;
+}
+
+/** 빠른 기간(1개월·3개월·6개월)의 시작일·오늘 범위. 'all'·'custom'은 null */
+function periodRange(periodKey) {
+  const def = HISTORY_PERIODS.find((p) => p.key === periodKey);
+  if (!def || def.months == null) return null;
+  const today = todayStr();
+  return { start: addMonthsClamped(today, -def.months), end: today };
+}
+
+function historyPeriodLabel(filter) {
+  if (filter.period === 'custom') {
+    const fmt = (s) => String(s || '').replace(/-/g, '.');
+    return `${fmt(filter.customStart)} ~ ${fmt(filter.customEnd)}`;
+  }
+  if (filter.period === 'all') return '전체기간';
+  const def = HISTORY_PERIODS.find((p) => p.key === filter.period);
+  return `최근 ${def ? def.label : '3개월'}`;
+}
+
+function historyTypeLabel(type) {
+  if (type === 'income') return '수입만';
+  if (type === 'expense') return '지출만';
+  return '전체 유형';
+}
+
+/** 선택한 사용자 내역에 기간·유형 필터를 적용해 최신순 배열로 반환 */
+function filterHistoryEntries(memberId, filter) {
+  const entries = getMemberEntries(memberId);
+  let start = null;
+  let end = null;
+  if (filter.period === 'custom') {
+    start = filter.customStart || null;
+    end = filter.customEnd || null;
+  } else if (filter.period !== 'all') {
+    const range = periodRange(filter.period);
+    if (range) { start = range.start; end = range.end; }
+  }
+  return entries.filter((tx) => {
+    if (start && tx.date < start) return false;
+    if (end && tx.date > end) return false;
+    if (filter.type === 'income' && tx.type !== 'income') return false;
+    if (filter.type === 'expense' && tx.type !== 'expense') return false;
+    return true;
+  }).reverse();
+}
+
+function summarizeEntries(entries) {
+  let income = 0;
+  let expense = 0;
+  for (const tx of entries) {
+    const amt = Math.trunc(Number(tx.amount) || 0);
+    if (tx.type === 'income') income += amt;
+    else expense += amt;
+  }
+  return { income, expense, net: income - expense };
+}
+
+/* ============================================================
    데이터 이벤트
    ============================================================ */
 
@@ -209,6 +310,7 @@ function render() {
   renderHeader();
   renderMemberGrid();
   renderLedger();
+  renderHistory();
   renderSettings();
   renderNav();
   updateFab();
@@ -217,18 +319,22 @@ function render() {
 }
 
 function renderHeader() {
-  const isHome = state.view === 'home';
+  const view = state.view;
+  const isHome = view === 'home';
   el('btn-back').hidden = isHome;
-  el('btn-settings').hidden = !isHome;
+  el('btn-quick-add-user').hidden = !isHome;
   el('sync-badge').hidden = !isHome;
-  el('topbar-title').textContent = isHome ? '용돈기입장' : '설정 및 관리';
+  const titleText = isHome ? '용돈기입장' : view === 'history' ? '내역 조회' : '설정 및 관리';
+  el('topbar-title').textContent = titleText;
   el('topbar-title').classList.toggle('topbar-title--sub', !isHome);
   el('main-home').hidden = !isHome;
-  el('main-settings').hidden = isHome;
+  el('main-history').hidden = view !== 'history';
+  el('main-settings').hidden = view !== 'settings';
 }
 
 function renderNav() {
   el('nav-home').setAttribute('aria-current', state.view === 'home' ? 'page' : 'false');
+  el('nav-history').setAttribute('aria-current', state.view === 'history' ? 'page' : 'false');
   el('nav-settings').setAttribute('aria-current', state.view === 'settings' ? 'page' : 'false');
 }
 
@@ -244,7 +350,21 @@ function renderSyncBadge() {
 
 function renderMemberGrid() {
   const grid = el('member-grid');
-  const cards = state.members.map((m) => {
+  const count = state.members.length;
+  const selectedMember = state.members.find((m) => m.id === state.selectedMemberId) || null;
+
+  // 빈 칸 없는 그리드: 1명이면 한 칸 전체, 홀수(3명 이상)면 선택된 카드를 맨 위 전체 폭으로 강조
+  const singleLayout = count === 1;
+  const oddLayout = count > 1 && count % 2 === 1;
+  grid.classList.toggle('member-grid--single', singleLayout);
+  grid.classList.toggle('member-grid--odd', oddLayout);
+
+  let ordered = state.members;
+  if (oddLayout && selectedMember) {
+    ordered = [selectedMember, ...state.members.filter((m) => m.id !== selectedMember.id)];
+  }
+
+  grid.innerHTML = ordered.map((m) => {
     const bal = state.ledger.balances.get(m.id) ?? 0;
     const selected = m.id === state.selectedMemberId;
     const balText = formatWon(bal);
@@ -259,16 +379,9 @@ function renderMemberGrid() {
           <span class="member-name">${esc(m.name)}</span>
         </span>
         <span class="member-balance${longClass}${negClass}">${balText}</span>
-        ${selected ? `<span class="member-check" aria-hidden="true">${ICON.check}</span>` : ''}
+        ${selected ? '<span class="member-selected-badge">선택됨</span>' : ''}
       </button>`;
   }).join('');
-
-  const addCard = `
-    <button type="button" class="member-add" id="btn-add-member-card" aria-label="사용자 추가">
-      <span class="member-add-plus" aria-hidden="true">+</span><span>추가</span>
-    </button>`;
-
-  grid.innerHTML = cards + addCard;
 }
 
 function txRowHtml(tx, running) {
@@ -293,18 +406,18 @@ function renderLedger() {
   const member = state.members.find((m) => m.id === state.selectedMemberId);
 
   if (!member) {
-    titleEl.textContent = '내역';
+    titleEl.textContent = '최근 내역';
     subEl.textContent = '';
     listEl.innerHTML = `
       <div class="empty-state">
         <div class="empty-icon">${ICON.userPlus}</div>
         <p class="empty-title">아직 사용자가 없어요</p>
-        <p class="empty-desc">위의 <b>+ 추가</b> 카드를 눌러<br>첫 사용자를 추가해 보세요</p>
+        <p class="empty-desc">상단의 <b>사용자 추가</b> 버튼을 눌러<br>첫 사용자를 추가해 보세요</p>
       </div>`;
     return;
   }
 
-  titleEl.textContent = `${member.name} 님의 용돈 내역`;
+  titleEl.textContent = `${member.name}님의 최근 내역`;
   const entries = state.ledger.byMember.get(member.id) || [];
   subEl.textContent = entries.length ? `총 ${entries.length}건` : '';
 
@@ -327,6 +440,213 @@ function renderLedger() {
         ${g.items.map((tx) => txRowHtml(tx, state.ledger.running.get(tx.id) ?? 0)).join('')}
       </div>
     </section>`).join('');
+}
+
+/* ============================================================
+   내역(상세 조회) 탭
+   ============================================================ */
+
+function renderHistory() {
+  const chipsEl = el('history-member-chips');
+  const toolbar = el('history-toolbar');
+  const summaryEl = el('history-summary');
+  const listEl = el('history-list');
+  const filter = state.historyFilter;
+  const member = state.members.find((m) => m.id === state.selectedMemberId) || null;
+
+  if (!state.members.length) {
+    chipsEl.innerHTML = '';
+    toolbar.hidden = true;
+    summaryEl.hidden = true;
+    listEl.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-icon">${ICON.userPlus}</div>
+        <p class="empty-title">아직 사용자가 없어요</p>
+        <p class="empty-desc">홈 화면 상단의 <b>사용자 추가</b> 버튼을 눌러<br>첫 사용자를 추가해 보세요</p>
+      </div>`;
+    return;
+  }
+
+  toolbar.hidden = false;
+  summaryEl.hidden = false;
+
+  chipsEl.innerHTML = state.members.map((m) => {
+    const selected = m.id === state.selectedMemberId;
+    return `<button type="button" class="member-chip" data-member-id="${esc(m.id)}" aria-pressed="${selected}">${esc(m.name)}</button>`;
+  }).join('');
+
+  const periodChip = el('chip-history-period');
+  periodChip.classList.add('is-active');
+  periodChip.innerHTML = `<span class="chip-icon" aria-hidden="true">${ICON.check}</span><span>${esc(historyPeriodLabel(filter))}</span>`;
+  const typeChip = el('chip-history-type');
+  typeChip.textContent = historyTypeLabel(filter.type);
+  typeChip.classList.toggle('is-active', filter.type !== 'all');
+
+  if (!member) {
+    summaryEl.hidden = true;
+    listEl.innerHTML = '';
+    return;
+  }
+
+  const entries = filterHistoryEntries(member.id, filter);
+  const sum = summarizeEntries(entries);
+
+  el('history-summary-title').textContent = `${member.name}님의 내역 요약`;
+  el('history-sum-income').textContent = `+${wonFmt.format(sum.income)}원`;
+  el('history-sum-expense').textContent = `-${wonFmt.format(sum.expense)}원`;
+  const netEl = el('history-sum-net');
+  netEl.textContent = signedWonText(sum.net);
+  netEl.classList.remove('income', 'expense', 'neutral');
+  netEl.classList.add(sum.net > 0 ? 'income' : sum.net < 0 ? 'expense' : 'neutral');
+
+  if (!entries.length) {
+    const hasAny = getMemberEntries(member.id).length > 0;
+    listEl.innerHTML = hasAny
+      ? `
+      <div class="empty-state">
+        <div class="empty-icon">${ICON.emptyWallet}</div>
+        <p class="empty-title">조건에 맞는 내역이 없어요</p>
+        <p class="empty-desc">조회 기간이나 유형 필터를 바꿔 보세요</p>
+      </div>`
+      : `
+      <div class="empty-state">
+        <div class="empty-icon">${ICON.emptyWallet}</div>
+        <p class="empty-title">${esc(member.name)}님의 내역이 아직 없어요</p>
+        <p class="empty-desc">홈 화면의 <b>+</b> 버튼으로<br>첫 기록을 남겨 보세요</p>
+      </div>`;
+    return;
+  }
+
+  const groups = groupByDateDesc(entries); // 이미 최신순
+  listEl.innerHTML = groups.map((g) => `
+    <section class="date-group">
+      <h3 class="date-label">${esc(formatDateHeader(g.date))}</h3>
+      <div class="date-card">
+        ${g.items.map((tx) => txRowHtml(tx, state.ledger.running.get(tx.id) ?? 0)).join('')}
+      </div>
+    </section>`).join('');
+}
+
+/* ---------- 조회 필터 바텀 시트 ---------- */
+
+function buildFilterDraft() {
+  const member = state.members.find((m) => m.id === state.selectedMemberId) || null;
+  const f = state.historyFilter;
+  const today = todayStr();
+  let start = '';
+  let end = '';
+  if (f.period === 'custom') {
+    start = f.customStart;
+    end = f.customEnd;
+  } else if (f.period === 'all') {
+    start = member ? (earliestRecordDate(member.id) || '') : '';
+    end = today;
+  } else {
+    const range = periodRange(f.period);
+    if (range) { start = range.start; end = range.end; }
+  }
+  return { period: f.period, start, end, type: f.type };
+}
+
+function openFilterSheet() {
+  if (!state.members.some((m) => m.id === state.selectedMemberId)) {
+    showToast('먼저 사용자를 추가해주세요');
+    return;
+  }
+  state.filterDraft = buildFilterDraft();
+  renderFilterSheet();
+  el('filter-backdrop').hidden = false;
+  syncScrollLock();
+}
+
+function closeFilterSheet() {
+  el('filter-backdrop').hidden = true;
+  state.filterDraft = null;
+  syncScrollLock();
+}
+
+function renderFilterSheet() {
+  const draft = state.filterDraft;
+  if (!draft) return;
+  const member = state.members.find((m) => m.id === state.selectedMemberId) || null;
+
+  el('filter-period-chips').innerHTML = HISTORY_PERIODS.map((p) => `
+    <button type="button" class="period-chip" data-period="${p.key}" aria-pressed="${draft.period === p.key}">${p.label}</button>`).join('');
+
+  el('filter-start').value = draft.start || '';
+  el('filter-end').value = draft.end || '';
+
+  const earliest = member ? earliestRecordDate(member.id) : null;
+  const earliestEl = el('filter-earliest');
+  earliestEl.classList.toggle('is-empty', !earliest);
+  el('filter-earliest-text').textContent = earliest ? `최초 기록: ${earliest}` : '아직 기록 없음';
+
+  el('filter-type-seg').querySelectorAll('[data-type-filter]').forEach((btn) => {
+    btn.setAttribute('aria-pressed', String(btn.dataset.typeFilter === draft.type));
+  });
+  el('filter-error').textContent = '';
+}
+
+function onFilterPeriodPick(periodKey) {
+  const draft = state.filterDraft;
+  if (!draft) return;
+  const member = state.members.find((m) => m.id === state.selectedMemberId) || null;
+  draft.period = periodKey;
+  const today = todayStr();
+  if (periodKey === 'all') {
+    draft.start = member ? (earliestRecordDate(member.id) || '') : '';
+    draft.end = today;
+  } else {
+    const range = periodRange(periodKey);
+    if (range) { draft.start = range.start; draft.end = range.end; }
+  }
+  renderFilterSheet();
+}
+
+function onFilterDateEdited() {
+  const draft = state.filterDraft;
+  if (!draft) return;
+  draft.start = el('filter-start').value;
+  draft.end = el('filter-end').value;
+  if (draft.period !== 'custom') {
+    draft.period = 'custom';
+    el('filter-period-chips').querySelectorAll('[data-period]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', 'false');
+    });
+  }
+  el('filter-error').textContent = '';
+}
+
+function onFilterTypePick(typeKey) {
+  const draft = state.filterDraft;
+  if (!draft) return;
+  draft.type = typeKey;
+  el('filter-type-seg').querySelectorAll('[data-type-filter]').forEach((btn) => {
+    btn.setAttribute('aria-pressed', String(btn.dataset.typeFilter === typeKey));
+  });
+}
+
+function applyFilterDraft() {
+  const draft = state.filterDraft;
+  if (!draft) return;
+  if (draft.period === 'custom') {
+    if (!draft.start || !draft.end) {
+      el('filter-error').textContent = '시작일과 종료일을 모두 선택해주세요.';
+      return;
+    }
+    if (draft.start > draft.end) {
+      el('filter-error').textContent = '시작일이 종료일보다 늦어요.';
+      return;
+    }
+  }
+  state.historyFilter = {
+    period: draft.period,
+    customStart: draft.period === 'custom' ? draft.start : '',
+    customEnd: draft.period === 'custom' ? draft.end : '',
+    type: draft.type,
+  };
+  closeFilterSheet();
+  render();
 }
 
 function renderSettings() {
@@ -434,7 +754,7 @@ function renderImportConfirm() {
    ============================================================ */
 
 function setView(view) {
-  state.view = view === 'settings' ? 'settings' : 'home';
+  state.view = view === 'settings' || view === 'history' ? view : 'home';
   render();
   window.scrollTo({ top: 0 });
 }
@@ -449,7 +769,7 @@ function showToast(message) {
 }
 
 function syncScrollLock() {
-  const overlays = ['tx-backdrop', 'user-backdrop', 'pin-modal', 'lock-screen'];
+  const overlays = ['tx-backdrop', 'user-backdrop', 'filter-backdrop', 'pin-modal', 'lock-screen'];
   const anyOpen = overlays.some((id) => el(id) && !el(id).hidden);
   document.documentElement.classList.toggle('no-scroll', anyOpen);
   document.body.classList.toggle('no-scroll', anyOpen);
@@ -891,6 +1211,7 @@ function showLockScreen() {
   if (pinModal.active) closePinModal(true);
   if (!el('tx-backdrop').hidden) closeTxSheet();
   if (!el('user-backdrop').hidden) closeUserSheet();
+  if (!el('filter-backdrop').hidden) closeFilterSheet();
   el('import-confirm').hidden = true;
   state.pendingImport = null;
 
@@ -1166,22 +1487,22 @@ async function applyImport() {
 
 function bindEvents() {
   // 헤더 / 탭
-  el('btn-settings').addEventListener('click', () => setView('settings'));
+  el('btn-quick-add-user').addEventListener('click', () => openUserSheet(null));
   el('btn-back').addEventListener('click', () => setView('home'));
   el('nav-home').addEventListener('click', () => setView('home'));
+  el('nav-history').addEventListener('click', () => setView('history'));
   el('nav-settings').addEventListener('click', () => setView('settings'));
 
-  // 홈: 사용자 카드 / 추가 카드 / 내역 행 / FAB
+  // 홈: 사용자 카드 / 상세 보기 / 내역 행 / FAB
   el('member-grid').addEventListener('click', (e) => {
-    const addBtn = e.target.closest('#btn-add-member-card');
-    if (addBtn) { openUserSheet(null); return; }
     const card = e.target.closest('[data-member-id]');
     if (card) {
       state.selectedMemberId = card.dataset.memberId;
-      renderMemberGrid();
-      renderLedger();
+      render();
     }
   });
+
+  el('btn-ledger-more').addEventListener('click', () => setView('history'));
 
   el('tx-list').addEventListener('click', (e) => {
     const row = e.target.closest('[data-tx-id]');
@@ -1189,6 +1510,42 @@ function bindEvents() {
   });
 
   el('fab').addEventListener('click', () => openTxSheet(null));
+
+  // 내역(상세 조회) 탭: 사용자 칩 / 필터 칩 / 목록 행
+  el('history-member-chips').addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-member-id]');
+    if (!chip) return;
+    const id = chip.dataset.memberId;
+    if (!state.members.some((m) => m.id === id)) return;
+    state.selectedMemberId = id;
+    render();
+  });
+
+  el('chip-history-period').addEventListener('click', openFilterSheet);
+  el('chip-history-type').addEventListener('click', openFilterSheet);
+  el('btn-filter-open').addEventListener('click', openFilterSheet);
+
+  el('history-list').addEventListener('click', (e) => {
+    const row = e.target.closest('[data-tx-id]');
+    if (row) openTxSheet(row.dataset.txId);
+  });
+
+  // 조회 필터 시트
+  el('filter-close').addEventListener('click', closeFilterSheet);
+  el('filter-backdrop').addEventListener('click', (e) => { if (e.target === el('filter-backdrop')) closeFilterSheet(); });
+  el('filter-period-chips').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-period]');
+    if (btn) onFilterPeriodPick(btn.dataset.period);
+  });
+  el('filter-start').addEventListener('input', onFilterDateEdited);
+  el('filter-end').addEventListener('input', onFilterDateEdited);
+  el('filter-start').addEventListener('change', onFilterDateEdited);
+  el('filter-end').addEventListener('change', onFilterDateEdited);
+  el('filter-type-seg').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-type-filter]');
+    if (btn) onFilterTypePick(btn.dataset.typeFilter);
+  });
+  el('filter-apply').addEventListener('click', applyFilterDraft);
 
   // 내역 시트
   el('tx-close').addEventListener('click', closeTxSheet);
@@ -1322,6 +1679,7 @@ function bindEvents() {
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if (pinModal.active) { closePinModal(true); return; }
+    if (!el('filter-backdrop').hidden) { closeFilterSheet(); return; }
     if (!el('user-backdrop').hidden) { closeUserSheet(); return; }
     if (!el('tx-backdrop').hidden) { closeTxSheet(); return; }
     if (state.pendingImport) { state.pendingImport = null; renderImportConfirm(); }

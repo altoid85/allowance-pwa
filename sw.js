@@ -1,5 +1,5 @@
 /* 용돈기입장 서비스 워커 — 오프라인에서도 앱 껍데기를 열 수 있게 캐시합니다. */
-const CACHE_NAME = 'allowance-pwa-v1';
+const CACHE_NAME = 'allowance-pwa-v2';
 
 const PRECACHE_URLS = [
   './',
