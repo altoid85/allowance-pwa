@@ -1,0 +1,65 @@
+rules_version = '2';
+
+// ============================================================
+// 용돈기입장 Firestore 보안 규칙 (기본 규칙)
+//
+// - 앱은 Firebase Authentication 없이 Firestore를 사용합니다.
+//   (가족 폰에서 주소만 열면 바로 함께 쓸 수 있게 하기 위함)
+// - 따라서 이 규칙은 "ledgerId를 아는 사람"이 ledgers/{ledgerId} 아래 문서를
+//   읽고 쓸 수 있게 허용합니다. firebase-config.js 의 ledgerId 를
+//   'default-family' 대신 추측하기 어려운 임의의 문자열(예: 'family-7f3k9q2x')로
+//   바꿔 두면 외부인의 접근 위험을 크게 줄일 수 있습니다.
+//
+// ⚠️ 더 강한 보안이 필요하거나 가족 외 사람과 공유해야 한다면
+//    Firebase Authentication(이메일/Google 로그인 등)을 붙이고
+//    아래 조건에 `request.auth != null` 및 허용 UID 목록 검사를 추가하세요.
+//    예) function isSignedIn() { return request.auth != null; }
+//        allow read: if isSignedIn() && isValidLedger(ledgerId) && isAllowedUser();
+// ============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isValidLedger(ledgerId) {
+      return ledgerId is string && ledgerId.matches('^[A-Za-z0-9_-]{3,40}$');
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasOnly(['name', 'color', 'order', 'createdAt'])
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 20
+        && data.color is string && data.color.size() <= 16
+        && data.order is number
+        && data.createdAt is number;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasOnly(['memberId', 'date', 'type', 'amount', 'description', 'createdAt', 'updatedAt'])
+        && data.memberId is string && data.memberId.size() > 0 && data.memberId.size() <= 80
+        && data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && (data.type == 'income' || data.type == 'expense')
+        && data.amount is number && data.amount >= 0 && data.amount <= 100000000
+        && data.description is string && data.description.size() <= 100
+        && data.createdAt is number
+        && data.updatedAt is number;
+    }
+
+    match /ledgers/{ledgerId}/members/{memberId} {
+      allow read, delete: if isValidLedger(ledgerId);
+      allow create, update: if isValidLedger(ledgerId)
+        && memberId.matches('^[A-Za-z0-9_-]{1,80}$')
+        && isValidMember(request.resource.data);
+    }
+
+    match /ledgers/{ledgerId}/transactions/{txId} {
+      allow read, delete: if isValidLedger(ledgerId);
+      allow create, update: if isValidLedger(ledgerId)
+        && txId.matches('^[A-Za-z0-9_-]{1,80}$')
+        && isValidTransaction(request.resource.data);
+    }
+
+    // 그 밖의 경로는 모두 거부
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

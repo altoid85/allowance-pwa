@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>용돈기입장</title>
+  <meta name="description" content="가족과 함께 실시간으로 쓰는 우리 집 용돈기입장">
+  <meta name="theme-color" content="#F2F4F6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0F1115" media="(prefers-color-scheme: dark)">
+  <meta name="color-scheme" content="light dark">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="용돈기입장">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div id="app" class="app">
+
+    <!-- ============ 상단 헤더 ============ -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="topbar-left">
+          <button type="button" class="icon-btn" id="btn-back" aria-label="홈으로 돌아가기" hidden>
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+          </button>
+          <h1 class="topbar-title" id="topbar-title">용돈기입장</h1>
+        </div>
+        <div class="topbar-actions">
+          <div class="sync-badge" id="sync-badge" data-status="local" role="status" aria-live="polite">
+            <span class="dot" aria-hidden="true"></span>
+            <span id="sync-badge-text">로컬 데모 모드</span>
+          </div>
+          <button type="button" class="icon-btn" id="btn-settings" aria-label="설정 및 관리 열기">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- ============ 홈 화면 ============ -->
+    <main id="main-home" class="view">
+      <section class="member-grid" id="member-grid" aria-label="사용자별 잔액"></section>
+
+      <section class="ledger" id="ledger-section" aria-live="polite">
+        <div class="ledger-head">
+          <h2 class="ledger-title" id="ledger-title">내역</h2>
+          <span class="ledger-sub" id="ledger-sub"></span>
+        </div>
+        <div id="tx-list" class="tx-groups"></div>
+      </section>
+    </main>
+
+    <!-- ============ 설정 및 관리 화면 ============ -->
+    <main id="main-settings" class="view" hidden>
+      <div class="settings-wrap">
+
+        <section class="card" aria-labelledby="settings-users-title">
+          <h2 class="card-title" id="settings-users-title">사용자 관리</h2>
+          <div id="settings-user-list" class="user-list"></div>
+          <button type="button" class="btn-add-user" id="btn-settings-add-user">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            사용자 추가
+          </button>
+        </section>
+
+        <section class="card" aria-labelledby="settings-security-title">
+          <h2 class="card-title" id="settings-security-title">보안 설정</h2>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <p class="setting-name">앱 실행 시 비밀번호 잠금</p>
+              <p class="setting-desc" id="lock-desc">4자리 PIN으로 앱 실행을 잠가요</p>
+            </div>
+            <button type="button" class="switch" id="switch-lock" role="switch" aria-checked="false" aria-label="앱 실행 시 비밀번호 잠금"></button>
+          </div>
+
+          <div class="setting-row" id="pin-change-row" hidden>
+            <div class="setting-info">
+              <p class="setting-name">비밀번호 변경</p>
+              <p class="setting-desc">현재 비밀번호를 확인한 뒤 새 4자리 PIN으로 바꿔요</p>
+            </div>
+            <button type="button" class="text-btn" id="btn-change-pin">변경</button>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <p class="setting-name">생체인식(지문/얼굴) 사용</p>
+              <p class="setting-desc" id="bio-status">이 기기의 생체인식 지원 여부 확인 중…</p>
+            </div>
+            <button type="button" class="switch" id="switch-bio" role="switch" aria-checked="false" aria-label="생체인식(지문/얼굴) 사용"></button>
+          </div>
+
+          <p class="setting-note">잠금을 켜면 앱을 열 때 비밀번호를 묻고, 30초 이상 앱을 벗어났다 돌아와도 다시 잠겨요.</p>
+        </section>
+
+        <section class="card" aria-labelledby="settings-sync-title">
+          <h2 class="card-title" id="settings-sync-title">실시간 공유 · 동기화</h2>
+
+          <div class="sync-status-row">
+            <span class="sync-dot" id="sync-mode-dot" data-status="local" aria-hidden="true"></span>
+            <div class="sync-status-info">
+              <p class="sync-mode-text" id="sync-mode-text">로컬 데모 모드 — Firebase 설정 필요</p>
+              <p class="setting-desc" id="sync-detail">이 기기에만 저장돼요. Firebase를 연결하면 가족 폰끼리 실시간으로 함께 볼 수 있어요.</p>
+            </div>
+          </div>
+
+          <p class="ledger-group" id="ledger-group-text">공유 그룹 ID: default-family</p>
+
+          <details class="setup-details" id="sync-setup-details">
+            <summary>Firebase 연결 방법 보기</summary>
+            <ol class="setup-list">
+              <li><a href="https://console.firebase.google.com" target="_blank" rel="noopener noreferrer">console.firebase.google.com</a>에서 무료(Spark) 프로젝트를 만듭니다.</li>
+              <li>빌드 → Firestore Database → 데이터베이스 만들기(서울 asia-northeast3 권장).</li>
+              <li>프로젝트 설정 → 내 앱(웹) 추가 → 표시되는 설정 값을 <code>firebase-config.js</code>에 붙여넣습니다.</li>
+              <li>같은 폴더에서 <code>firebase deploy</code>로 배포하면(규칙 + 호스팅) 실시간 동기화가 켜집니다.</li>
+            </ol>
+            <p class="setup-more">자세한 순서는 함께 제공된 <code>DEPLOY_GUIDE.md</code>에 있어요.</p>
+          </details>
+        </section>
+
+        <section class="card" aria-labelledby="settings-backup-title">
+          <h2 class="card-title" id="settings-backup-title">데이터 백업</h2>
+          <p class="setting-desc backup-desc">모든 사용자와 내역을 JSON 파일로 저장하거나, 백업 파일로 되돌릴 수 있어요.</p>
+          <div class="backup-actions">
+            <button type="button" class="btn btn-secondary" id="btn-export">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>
+              JSON 내보내기
+            </button>
+            <button type="button" class="btn btn-secondary" id="btn-import">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="M7 9l5-5 5 5"/><path d="M5 20h14"/></svg>
+              JSON 가져오기
+            </button>
+            <input type="file" id="file-import" accept="application/json,.json" hidden>
+          </div>
+          <div class="inline-confirm import-confirm" id="import-confirm" hidden>
+            <p class="inline-confirm-text" id="import-confirm-text">가져온 데이터로 현재 기록을 덮어쓸까요?</p>
+            <div class="inline-confirm-actions">
+              <button type="button" class="btn btn-sm btn-neutral" id="import-confirm-cancel">취소</button>
+              <button type="button" class="btn btn-sm btn-danger" id="import-confirm-apply">덮어쓰기</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="install-tip" aria-label="홈 화면에 추가하는 방법">
+          <p class="install-tip-title">휴대폰 홈 화면에 앱처럼 설치하기</p>
+          <p class="install-tip-desc"><b>Android Chrome</b> 주소창 옆 ⋮ 메뉴 → <b>홈 화면에 추가</b> (또는 앱 설치)<br><b>iPhone Safari</b> 공유 버튼 → <b>홈 화면에 추가</b></p>
+        </section>
+
+        <p class="app-version">용돈기입장 · PWA v1.0</p>
+      </div>
+    </main>
+
+    <!-- ============ 하단 플로팅 버튼 / 탭 바 ============ -->
+    <button type="button" class="fab" id="fab">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      내역 입력
+    </button>
+
+    <nav class="bottom-nav" id="bottom-nav" aria-label="주요 메뉴">
+      <button type="button" class="nav-btn" id="nav-home" aria-current="page">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.8L12 3l9 7.8"/><path d="M5.2 9.5V20h13.6V9.5"/><path d="M9.5 20v-6h5v6"/></svg>
+        <span>홈</span>
+      </button>
+      <button type="button" class="nav-btn" id="nav-settings">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span>설정</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ============ 내역 추가 / 수정 바텀 시트 ============ -->
+  <div class="sheet-backdrop" id="tx-backdrop" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="tx-sheet-title">
+      <div class="sheet-grabber" aria-hidden="true"></div>
+      <div class="sheet-head">
+        <h2 class="sheet-title" id="tx-sheet-title">내역 추가</h2>
+        <button type="button" class="icon-btn" id="tx-close" aria-label="닫기">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+
+      <form id="tx-form" novalidate autocomplete="off">
+        <label class="field-label" for="tx-date">날짜</label>
+        <input class="field-input" type="date" id="tx-date" required>
+
+        <div class="seg" role="group" aria-label="입금 또는 지출">
+          <button type="button" class="seg-btn" id="seg-income" data-type="income" aria-pressed="false">입금</button>
+          <button type="button" class="seg-btn" id="seg-expense" data-type="expense" aria-pressed="true">지출</button>
+        </div>
+
+        <label class="field-label" for="tx-amount">금액</label>
+        <div class="amount-wrap">
+          <input class="field-input amount-input" id="tx-amount" inputmode="numeric" pattern="[0-9,]*" placeholder="0" required>
+          <span class="amount-unit" aria-hidden="true">원</span>
+        </div>
+
+        <label class="field-label" for="tx-desc">내역</label>
+        <input class="field-input" id="tx-desc" type="text" maxlength="40" placeholder="예) 편의점 간식">
+
+        <p class="field-error" id="tx-error" role="alert"></p>
+
+        <div class="balance-preview" aria-live="polite">
+          <span class="preview-label">현재 잔고 (자동 계산)</span>
+          <span class="preview-value" id="tx-preview-value">0원</span>
+        </div>
+
+        <p class="field-label" id="tx-member-label">작성자 · 사용자</p>
+        <div class="chip-row" id="tx-member-chips" role="group" aria-labelledby="tx-member-label"></div>
+
+        <div class="sheet-actions" id="tx-actions">
+          <button type="button" class="btn btn-danger-soft" id="tx-delete" hidden>삭제</button>
+          <button type="submit" class="btn btn-primary" id="tx-save">저장하기</button>
+        </div>
+
+        <div class="inline-confirm" id="tx-delete-confirm" hidden>
+          <p class="inline-confirm-text">이 내역을 삭제할까요?</p>
+          <div class="inline-confirm-actions">
+            <button type="button" class="btn btn-sm btn-neutral" id="tx-delete-cancel">취소</button>
+            <button type="button" class="btn btn-sm btn-danger" id="tx-delete-confirm-btn">삭제</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ============ 사용자 추가 / 수정 바텀 시트 ============ -->
+  <div class="sheet-backdrop" id="user-backdrop" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="user-sheet-title">
+      <div class="sheet-grabber" aria-hidden="true"></div>
+      <div class="sheet-head">
+        <h2 class="sheet-title" id="user-sheet-title">사용자 추가</h2>
+        <button type="button" class="icon-btn" id="user-close" aria-label="닫기">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+
+      <form id="user-form" novalidate autocomplete="off">
+        <div class="user-preview-wrap">
+          <span class="avatar avatar-lg" id="user-preview" aria-hidden="true">?</span>
+        </div>
+
+        <label class="field-label" for="user-name">이름</label>
+        <input class="field-input" id="user-name" type="text" maxlength="12" placeholder="예) 석원, 민수, 영희">
+        <p class="field-error" id="user-error" role="alert"></p>
+
+        <p class="field-label" id="user-colors-label">아바타 색상</p>
+        <div class="swatch-row" id="user-colors" role="group" aria-labelledby="user-colors-label"></div>
+
+        <div class="sheet-actions">
+          <button type="button" class="btn btn-neutral" id="user-cancel">취소</button>
+          <button type="submit" class="btn btn-primary" id="user-save">저장하기</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ============ PIN 입력 모달 (설정/확인) ============ -->
+  <div class="modal-backdrop" id="pin-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="pin-modal-title">
+      <div class="pin-modal-lock" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/><circle cx="12" cy="16" r="1.3" fill="currentColor" stroke="none"/></svg>
+      </div>
+      <h2 class="modal-title" id="pin-modal-title">비밀번호 설정</h2>
+      <p class="modal-subtitle" id="pin-modal-subtitle">새 4자리 비밀번호를 입력해주세요</p>
+      <div class="pin-dots" id="pin-modal-dots" aria-label="비밀번호 입력">
+        <span class="pin-dot"></span><span class="pin-dot"></span><span class="pin-dot"></span><span class="pin-dot"></span>
+      </div>
+      <p class="pin-error" id="pin-modal-error" role="alert"></p>
+      <div class="keypad" id="pin-keypad"></div>
+      <button type="button" class="modal-cancel" id="pin-modal-cancel">취소</button>
+    </div>
+  </div>
+
+  <!-- ============ 잠금 화면 ============ -->
+  <div class="lock-screen" id="lock-screen" hidden>
+    <div class="lock-inner">
+      <div class="lock-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/><circle cx="12" cy="16" r="1.3" fill="currentColor" stroke="none"/></svg>
+      </div>
+      <h1 class="lock-title">용돈기입장</h1>
+      <p class="lock-subtitle" id="lock-subtitle">비밀번호를 입력해주세요</p>
+      <div class="pin-dots" id="lock-dots" aria-label="비밀번호 입력">
+        <span class="pin-dot"></span><span class="pin-dot"></span><span class="pin-dot"></span><span class="pin-dot"></span>
+      </div>
+      <p class="pin-error" id="lock-error" role="alert"></p>
+      <div class="keypad" id="lock-keypad"></div>
+    </div>
+  </div>
+
+  <!-- 토스트 -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <noscript>
+    <div class="noscript">이 앱을 사용하려면 JavaScript를 켜 주세요.</div>
+  </noscript>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
